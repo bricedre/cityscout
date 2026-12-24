@@ -1,0 +1,38 @@
+name: OSM spots
+
+on:
+  schedule:
+    - cron: "17 1 * * 1" # every Monday, 1:17 UTC
+  workflow_dispatch: # manual start from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install osmium
+      - name: Download France
+        run: curl -fL --retry 5 -o france.osm.pbf https://download.geofabrik.de/europe/france-latest.osm.pbf
+      - name: Extract the spots
+        run: python build_osm_spots.py france.osm.pbf
+      - name: Publish the file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data >/dev/null 2>&1 || gh release create data --title "OSM data" --notes "Spots from OpenStreetMap (© OpenStreetMap contributors, ODbL)"
+          gh release upload data osm_spots.csv.gz --clobber
+      - name: Save the stats # a commit also stops GitHub from pausing the schedule after 60 days
+        run: |
+          date -u +%F > last_update.txt
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add stats.json last_update.txt
+          git commit -m "Update stats"
+          git push
